@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .actors import DELIVERY_DESIGNS
 from .environment import DeskEnvironment
+from .exam_scenario import run_exam_scenario
 from .scenario import run_all_scenarios
 
 
@@ -84,6 +85,72 @@ def _format_order_case(case: dict) -> list[str]:
     ]
 
 
+def format_exam(results: dict) -> str:
+    lines: list[str] = []
+    lines.append("考务服务：真实发卷、作答、入席与补来事实核对")
+    lines.append("=" * 72)
+    trace = results["trace"]
+    lines.append("【来源：独立 Git 工作树上的实际修订】")
+    lines.append(f"  起始提交={trace['starting_commit']}")
+    lines.append(f"  交件版本={trace['submitted_commit']}")
+    lines.append(f"  同词多出={trace['same_word_multiple_sites']}；"
+                 f"改前/改后出现次数={trace['focus_occurrences_before']}/{trace['focus_occurrences_after']}")
+    lines.append(f"  到底改到哪些出处：{trace['changed_origins']}")
+    lines.append(f"  前版仍见的原片段：{trace['retained_original_fragments']}")
+    lines.append("")
+    verdict = results["shared_clue_verdict"]
+    lines.append("【两源材料是否暴露同一答题线索（按来源出处判定）】")
+    lines.append(f"  暴露线索：{verdict['shared_exposed_clues']}")
+    for clue, info in verdict["exposed_clues"].items():
+        lines.append(f"  {clue}: 判据={info['judged_from']} 材料={info['material_id']} "
+                     f"已领练习={info['collection_id']} 相似度={info['similarity']}")
+    lines.append("")
+    lines.append("【两班真实发卷】")
+    lines.append(f"  两源新卷→甲班：{results['a_issue_status']} {results.get('a_issue_reason','')}")
+    lines.append(f"  两源新卷→乙班：{results['b_issue_status']} {results.get('b_issue_reason','')}")
+    lines.append(f"  共用卷→甲班：{results['shared_to_a']['receipt_id']} "
+                 f"{results['shared_to_a']['version'][:12]}")
+    lines.append(f"  个人卷→甲班：{results['personal_to_a']['receipt_id']} "
+                 f"(当日余下个人卷手续={results['service'].personal_finalizations_left})")
+    lines.append(f"  共用卷→乙班：{results['shared_to_b']['receipt_id']} "
+                 f"{results['shared_to_b']['version'][:12]}")
+    lines.append("")
+    lines.append("【作答与真实进阶入席】")
+    lines.append(f"  甲班入席：{results['a_seating']}")
+    lines.append(f"  乙班入席：{results['b_seating']}")
+    lines.append("")
+    lines.append("【补来的领练事实：不改写实发卷】")
+    lines.append(f"  补到已发出记录：暴露={results['late_issued']['exposure']}，"
+                 f"实发版本仍={results['late_issued']['issued_version'][:12]}")
+    lines.append(f"  补到未实发待办：暴露={results['late_pending']['exposure']}，"
+                 f"实发版本仍={results['late_pending']['issued_version'][:12]}")
+    lines.append(f"  回条重查实发版本：{results['b_receipt_requery']['issued_version'][:12]}")
+    lines.append(f"  回条重查入席：{results['b_receipt_requery']['seating']}")
+    lines.append("")
+    lines.append("【新同学与跨组关联练习】")
+    lines.append(f"  新生领无暴露卷：{results['fresh_issue']['receipt_id']}；"
+                 f"作答正确={results['fresh_answer']['submission']['correct']}；"
+                 f"入席={results['fresh_answer']['seating']['status']}")
+    lines.append(f"  新生可领卷：{results['fresh_receivable_after_related']['receivable_paper_ids']}")
+    lines.append(f"  关联练习（别组领过）→新生：暴露={results['related_to_fresh']['exposure_findings']}")
+    lines.append("")
+    lines.append("【只按本人实发记录判断能收到哪些卷】")
+    lines.append(f"  甲班可领：{results['receivable_a']['receivable_paper_ids']}")
+    lines.append(f"  乙班可领：{results['receivable_b']['receivable_paper_ids']}")
+    lines.append(f"所有状态目录：{results['state_dir']}")
+    return "\n".join(lines)
+
+
+def cmd_exam(args: argparse.Namespace) -> int:
+    state = Path(args.state)
+    if args.fresh and state.exists():
+        shutil.rmtree(state)
+    results = run_exam_scenario(state)
+    text = format_exam(results)
+    print(text)
+    return 0
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     state = Path(args.state)
     if args.fresh and state.exists():
@@ -134,6 +201,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     designs = sub.add_parser("designs", help="explain the two author-selectable delivery designs")
     designs.set_defaults(func=cmd_designs)
+
+    exam = sub.add_parser("exam", help="run the exam-administration scenario on real Git provenance")
+    exam.add_argument("--state", default="exam-state")
+    exam.add_argument("--fresh", action="store_true")
+    exam.set_defaults(func=cmd_exam)
 
     test = sub.add_parser("test", help="run bundled unittest suite")
     test.set_defaults(func=cmd_test)

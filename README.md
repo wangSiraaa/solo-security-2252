@@ -11,6 +11,27 @@
 - **删掉转委托条款**：上级授权中的 `permissions.edit_self` 与 `permissions.redelegate` 是两个独立事实。只把 `redelegate` 改为 `false` 后，周砚仍可自行改稿，但陈墨不能再以转委托链代表林岚送件。
 - **责编先锁定另一校次并推进版本**：陈墨基于旧修订号的件进入 `awaiting_manual_merge`，不会覆盖现稿。
 
+## 考务层：来源、暴露判定、实发、作答与入席
+
+除上面的校录委托席之外，`proofdesk` 还提供了两个新模块，把“来源→材料→卷→作答→入席”闭环跑起来：
+
+```bash
+python3 -m proofdesk exam --state /tmp/proofdesk-exam --fresh
+```
+
+- `proofdesk/provenance.py`：把**起始提交**接进一个真实的、独立的 Git 工作树，对“同词两处”实际落字（`replace_all`）后提交为**交件版本**。再用交件版本**从原入口回查**：`changed_origins` 是“到底改到哪些出处”，`retained_original_fragments` 是“前版仍见的原片段”。修订、拒收、回查各自维持真实行为——拒收复用书库的 `apply_replacements` 语义，目标缺失或不唯一即 `TextConflictError`，不改工作树、不产生提交。
+- `proofdesk/exams.py`：考务服务。它把来源出处当作批卷材料的证据，支持：
+  - **暴露与许可正交**：题目即便基于“许可未变”的修订，只要是已领取原片的轻改/照抄，仍判为暴露（`allow_exposed=False` 时拒绝实发）。
+  - **按来源出处判定同一线索**：只有当线索锚定在 `retained_original`（公开旧稿）且命中学员实领记录时才算暴露；`changed_origin` 是新落字，是同词盲测题的候选。
+  - **实发卷不可改写**：`issue` 生成不可变快照与回条；`requery` 按回条重查实发版本与入席结果。
+  - **实发记录 vs 未实发待办**：`issued` 记录事后再补会追加核对与暴露；`pending` 待办不计暴露；两者都不改写实发卷。
+  - **真实进阶入席**：有进阶资格者，若收到**资料卷**还须按时交卷方可入席。
+  - **个人卷配额**：当日仅余一次`personal` 定稿手续。
+  - **只按本人实发记录**：`receivable_papers` / `issue_related_exercise` 分别核对某学员本人能收到哪些卷；别组领过的关联练习不会仅因“别组领过”而对其暴露。
+- `proofdesk/exam_scenario.py`：两班两源材料、共用卷、个人卷、补来事实与新生作答的完整演示。
+
+对应回归测试在 `tests/test_exams.py`。
+
 ## 运行
 
 无需安装第三方依赖：
